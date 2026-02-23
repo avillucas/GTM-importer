@@ -1,6 +1,36 @@
 import { google } from 'googleapis';
 import { logger } from './logger.js';
 
+// Utility function to sleep
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+// Utility function with retry logic for rate limit handling
+async function withRetriesOnRateLimit(asyncFn, maxRetries = 3) {
+    let lastError;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        try {
+            return await asyncFn();
+        } catch (error) {
+            lastError = error;
+            const isRateLimit = error?.response?.status === 429 || 
+                              error?.message?.includes('Resource exhausted') ||
+                              error?.message?.includes('rateLimitExceeded');
+            
+            if (isRateLimit && attempt < maxRetries) {
+                // Exponential backoff: 2s, 4s, 8s
+                const delayMs = Math.pow(2, attempt + 1) * 1000;
+                logger.warn(`Rate limit detectado. Reintentando en ${delayMs}ms... (intento ${attempt + 1}/${maxRetries})`);
+                await sleep(delayMs);
+            } else if (isRateLimit) {
+                throw new Error(`Rate limit exceeded after ${maxRetries} retries`);
+            } else {
+                throw error;
+            }
+        }
+    }
+    throw lastError;
+}
+
 export class GtmService {
     constructor(auth) {
         this.auth = auth;
@@ -70,12 +100,14 @@ export class GtmService {
     async createWorkspace(containerPath, name) {
         logger.info(`Creando workspace "${name}" en: ${containerPath}`);
         try {
-            const res = await this.tagmanager.accounts.containers.workspaces.create({
-                parent: containerPath,
-                requestBody: {
-                    name: name,
-                    description: `Importado automáticamente por GTM-importer el ${new Date().toLocaleString()}`
-                }
+            const res = await withRetriesOnRateLimit(async () => {
+                return await this.tagmanager.accounts.containers.workspaces.create({
+                    parent: containerPath,
+                    requestBody: {
+                        name: name,
+                        description: `Importado automáticamente por GTM-importer el ${new Date().toLocaleString()}`
+                    }
+                });
             });
             logger.apiResponse('createWorkspace', res.data);
             return res.data;
@@ -139,22 +171,38 @@ export class GtmService {
 
     /**
      * Imports a container configuration into a workspace.
-     * Note: Using manual request because import_container might be missing in some versions of the library helpers.
+     * Uses the workspace.containers.import method which applies the container version to the specified workspace.
+     * @param {string} workspacePath Format: accounts/{accountId}/containers/{containerId}/workspaces/{workspaceId}
+     * @param {Object} containerConfig The container configuration to import
+     * @param {string} importMode Import mode: 'merge' or 'overwrite'
+     * @param {string} conflictStrategy Conflict strategy: 'overwrite' or 'do_not_overwrite'
      */
-    async importContainer(workspacePath, containerConfig, importMode = 'overwrite', conflictStrategy = 'overwrite') {
+    async importContainer(workspacePath, containerConfig, importMode = 'merge', conflictStrategy = 'overwrite') {
         logger.info(`Importando contenedor en: ${workspacePath} | modo=${importMode} | conflicto=${conflictStrategy}`);
         try {
-            const url = `https://tagmanager.googleapis.com/tagmanager/v2/${workspacePath}:import_container`;
+            // Extract containerVersion from containerConfig
+            let containerVersion = containerConfig;
+            if (containerConfig.containerVersion) {
+                containerVersion = containerConfig.containerVersion;
+            }
 
-            const res = await this.auth.request({
-                method: 'POST',
-                url: url,
-                data: {
-                    containerVersion: containerConfig,
-                    importMode: importMode,
-                    conflictStrategy: conflictStrategy
-                },
-                headers: { 'Content-Type': 'application/json' }
+            // Use the tagmanager library method: accounts().containers().import()
+            // This method accepts the container path (without workspace) and the configuration
+            const containerPathMatch = workspacePath.match(/^(accounts\/\d+\/containers\/\d+)/);
+            if (!containerPathMatch) {
+                throw new Error('Invalid workspace path format');
+            }
+            const containerPath = containerPathMatch[1];
+
+            const res = await withRetriesOnRateLimit(async () => {
+                return await this.tagmanager.accounts.containers.import({
+                    parent: containerPath,
+                    requestBody: {
+                        containerVersion: containerVersion,
+                        importMode: importMode,
+                        conflictStrategy: conflictStrategy
+                    }
+                });
             });
 
             logger.apiResponse('importContainer', res.data);
