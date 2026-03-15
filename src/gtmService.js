@@ -171,7 +171,7 @@ export class GtmService {
 
     /**
      * Imports a container configuration into a workspace.
-     * Uses the workspace.containers.import method which applies the container version to the specified workspace.
+     * Uses direct HTTP request to the import endpoint since the googleapis library doesn't wrap it.
      * @param {string} workspacePath Format: accounts/{accountId}/containers/{containerId}/workspaces/{workspaceId}
      * @param {Object} containerConfig The container configuration to import
      * @param {string} importMode Import mode: 'merge' or 'overwrite'
@@ -186,18 +186,14 @@ export class GtmService {
                 containerVersion = containerConfig.containerVersion;
             }
 
-            // Use the tagmanager library method: accounts().containers().import()
-            // This method accepts the container path (without workspace) and the configuration
-            const containerPathMatch = workspacePath.match(/^(accounts\/\d+\/containers\/\d+)/);
-            if (!containerPathMatch) {
-                throw new Error('Invalid workspace path format');
-            }
-            const containerPath = containerPathMatch[1];
+            // Use direct HTTP request since googleapis doesn't wrap the import endpoint
+            const url = `https://tagmanager.googleapis.com/tagmanager/v2/${workspacePath}:import`;
 
             const res = await withRetriesOnRateLimit(async () => {
-                return await this.tagmanager.accounts.containers.import({
-                    parent: containerPath,
-                    requestBody: {
+                return await this.auth.request({
+                    method: 'POST',
+                    url: url,
+                    data: {
                         containerVersion: containerVersion,
                         importMode: importMode,
                         conflictStrategy: conflictStrategy

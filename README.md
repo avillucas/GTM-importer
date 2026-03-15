@@ -52,6 +52,60 @@ Ideal para actuar en nombre de tu propio usuario.
 4. Descarga el archivo JSON y renombralo como `credenciales.json`.
 5. Al ejecutar el programa por primera vez, se te proporcionará una URL para autorizar el acceso y obtener un código.
 
+# Quick Start Guide
+
+Este programa permite importar configuraciones de contenedores de Google Tag Manager (GTM) de forma masiva o selectiva.
+
+## Requisitos Previos
+
+1. **Node.js**: Asegúrate de tener instalada la versión 18 o superior.
+2. **Docker** (Opcional): Si prefieres ejecutarlo en un contenedor.
+3. **Credenciales de Google**: Sigue la sección de Setup arriba para obtener `credenciales.json`.
+
+## Instalación
+
+### Localmente
+
+```bash
+npm install
+```
+
+### Usando Docker
+
+```bash
+docker build -t gtm-importer:latest .
+```
+
+## Uso
+
+### Ejecución Local
+
+1. Coloca tu archivo de exportación de GTM como `container.json` en la raíz (o especifica la ruta al iniciar).
+2. Ejecuta el programa:
+   ```bash
+   npm start
+   ```
+3. Sigue las instrucciones en pantalla para autenticarte y seleccionar las cuentas/contenedores de destino.
+
+### Ejecución con Docker
+
+1. Coloca tu archivo de exportación de GTM como `container.json` en la raíz.
+2. Ejecuta el contenedor montando los volúmenes necesarios:
+   ```bash
+   docker run -it \
+     -v "$(pwd)/credenciales.json:/app/credenciales.json" \
+     -v "$(pwd)/container.json:/app/container.json" \
+     gtm-importer:latest
+   ```
+   
+   **Parámetros de Docker:**
+   - `-it`: Modo interactivo con terminal (necesario para responder las preguntas)
+   - `-v "$(pwd)/credenciales.json:/app/credenciales.json"`: Monta el archivo de credenciales
+   - `-v "$(pwd)/container.json:/app/container.json"`: Monta el archivo de configuración a importar
+   - `gtm-importer:latest`: Nombre de la imagen Docker
+
+3. Sigue las instrucciones en pantalla.
+
 # Tareas
 
 1. Crear autenticación del usuario
